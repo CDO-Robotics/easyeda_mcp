@@ -26,6 +26,8 @@ type PendingCall = {
 export type EasyEdaBridgeOptions = {
   host?: string;
   port?: number;
+  /** Delay between bind retries when the port is already in use. */
+  retryMs?: number;
   logger?: Pick<Console, "error" | "warn" | "info">;
 };
 
@@ -37,12 +39,16 @@ export class EasyEdaBridge implements EditorClient {
   private socket?: WebSocket;
   private readonly pending = new Map<string, PendingCall>();
   private status: EditorStatus = createDisconnectedStatus();
+  private readonly retryMs: number;
+  private retryTimer?: NodeJS.Timeout;
+  private stopped?: boolean;
 
   constructor(options: EasyEdaBridgeOptions = {}) {
     const envHost = process.env.EASYEDA_MCP_WS_HOST?.trim();
     const envPort = process.env.EASYEDA_MCP_WS_PORT?.trim();
     this.host = options.host ?? (envHost || "127.0.0.1");
     this.port = options.port ?? (envPort ? Number(envPort) : 8765);
+    this.retryMs = options.retryMs ?? 5_000;
     this.logger = options.logger ?? console;
   }
 
@@ -56,21 +62,63 @@ export class EasyEdaBridge implements EditorClient {
     return this.status;
   }
 
+  /**
+   * Starts the WebSocket bridge. If the port is already held (typically by
+   * another MCP client, such as a second Claude Desktop or Claude Code session
+   * running this server), the MCP server keeps running and retries in the
+   * background instead of exiting, so the client still gets the tools and an
+   * actionable error until the port frees up.
+   */
   async start(): Promise<void> {
-    if (this.wss) {
+    if (this.wss || this.stopped === false) {
+      return;
+    }
+    this.stopped = false;
+    await this.tryListen();
+  }
+
+  private async tryListen(): Promise<void> {
+    const wss = new WebSocketServer({ host: this.host, port: this.port });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        wss.once("listening", resolve);
+        wss.once("error", reject);
+      });
+    } catch (error) {
+      wss.close();
+      if ((error as NodeJS.ErrnoException)?.code !== "EADDRINUSE") {
+        this.stopped = true;
+        throw error;
+      }
+      const message = `Port ${this.port} is already in use, most likely by another MCP client (for example a second Claude Desktop or Claude Code session) running this server. Close that session and this server will take over the port automatically. Retrying every ${this.retryMs / 1000}s.`;
+      this.status = { ...createDisconnectedStatus(message), connectionState: "port-in-use" };
+      this.logger.error(`[easyeda-mcp] ${message}`);
+      if (!this.stopped) {
+        this.retryTimer = setTimeout(() => {
+          this.tryListen().catch((retryError) => this.logger.error(`[easyeda-mcp] ${String(retryError)}`));
+        }, this.retryMs);
+        this.retryTimer.unref?.();
+      }
       return;
     }
 
-    this.wss = new WebSocketServer({ host: this.host, port: this.port });
+    if (this.stopped) {
+      wss.close();
+      return;
+    }
+    this.wss = wss;
     this.wss.on("connection", (socket) => this.attachSocket(socket));
-    await new Promise<void>((resolve, reject) => {
-      this.wss?.once("listening", resolve);
-      this.wss?.once("error", reject);
-    });
+    this.wss.on("error", (error) => this.logger.error(`[easyeda-mcp] WebSocket bridge error: ${String(error)}`));
+    this.status = createDisconnectedStatus();
     this.logger.error(`[easyeda-mcp] WebSocket bridge listening at ${this.endpoint}`);
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }
     this.rejectAll(new BridgeUnavailableError("EasyEDA Pro bridge is stopping."));
     this.socket?.close();
     await new Promise<void>((resolve, reject) => {
@@ -87,7 +135,7 @@ export class EasyEdaBridge implements EditorClient {
 
   async call(method: string, params?: unknown, timeoutMs = 10_000): Promise<unknown> {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      throw new BridgeUnavailableError();
+      throw this.wss ? new BridgeUnavailableError() : new BridgeUnavailableError(this.status.message);
     }
 
     if (this.status.compatibility && !this.status.compatibility.compatible) {

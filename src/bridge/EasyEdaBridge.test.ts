@@ -17,6 +17,26 @@ describe("EasyEdaBridge", () => {
     await expect(bridge.call("getContext")).rejects.toBeInstanceOf(BridgeUnavailableError);
   });
 
+  it("stays up and retries when the port is already in use, then takes over once it frees", async () => {
+    const first = await startBridge();
+    const port = Number(new URL(first.endpoint).port);
+    const quiet = { error: () => undefined, warn: () => undefined, info: () => undefined };
+    const second = new EasyEdaBridge({ host: "127.0.0.1", port, retryMs: 50, logger: quiet });
+    bridges.push(second);
+
+    await expect(second.start()).resolves.toBeUndefined();
+    expect(second.getStatus().connectionState).toBe("port-in-use");
+    await expect(second.call("getContext")).rejects.toThrow(/already in use/);
+
+    await first.stop();
+    bridges.splice(bridges.indexOf(first), 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(second.getStatus().connectionState).toBe("disconnected");
+    const client = await connectClient(second.endpoint);
+    client.close();
+  });
+
   it("round-trips RPC calls through a WebSocket extension client", async () => {
     const bridge = await startBridge();
     const client = await connectClient(bridge.endpoint);
