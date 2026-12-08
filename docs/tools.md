@@ -1,6 +1,6 @@
 # Tools Reference
 
-EasyEDA Pro MCP exposes **76 tools** across 9 categories. All inspection, tracing, navigation, and export tools are read-only (`readOnlyHint: true`).
+EasyEDA Pro MCP exposes **78 tools** across 10 categories. All inspection, tracing, navigation, and export tools are read-only (`readOnlyHint: true`).
 
 ## Tool Catalog
 
@@ -20,6 +20,8 @@ EasyEDA Pro MCP exposes **76 tools** across 9 categories. All inspection, tracin
   - [`easyeda_export_cpl`](#easyeda_export_cpl) · [`easyeda_export_bom`](#easyeda_export_bom) · [`easyeda_export_netlist`](#easyeda_export_netlist) · [`easyeda_export_gerber`](#easyeda_export_gerber) · [`easyeda_export_pdf`](#easyeda_export_pdf) · [`easyeda_export_image`](#easyeda_export_image) · [`easyeda_export_3d_model`](#easyeda_export_3d_model) · [`easyeda_export_project_archive`](#easyeda_export_project_archive) · [`easyeda_export_dxf`](#easyeda_export_dxf) · [`easyeda_navigate_component`](#easyeda_navigate_component) · [`easyeda_navigate_region`](#easyeda_navigate_region) · [`easyeda_zoom_board`](#easyeda_zoom_board) · [`easyeda_get_device_details`](#easyeda_get_device_details) · [`easyeda_compare_devices`](#easyeda_compare_devices) · [`easyeda_verify_pin_pad_mapping`](#easyeda_verify_pin_pad_mapping)
 - **[SPICE Simulation Feasibility](#spice-simulation-feasibility)** (2 tools)
   - [`easyeda_evaluate_spice_support`](#easyeda_evaluate_spice_support) · [`easyeda_generate_spice_netlist`](#easyeda_generate_spice_netlist)
+- **[Batch Edits](#batch-edits)** (2 tools)
+  - [`easyeda_prepare_schematic_edit`](#easyeda_prepare_schematic_edit) · [`easyeda_get_schematic_edit_result`](#easyeda_get_schematic_edit_result)
 - **[Confirmation-Gated Actions](#confirmation-gated-actions)** (1 tool)
   - [`easyeda_confirmed_action`](#easyeda_confirmed_action)
 
@@ -1343,6 +1345,54 @@ Generates a syntactically valid SPICE circuit netlist (`.cir` / `.sp`) from the 
 
 ---
 
+## Batch Edits
+
+One prepared, human-confirmed edit can hold up to 300 operations, so building a schematic or board takes one review and one confirmation instead of one per primitive. The preview resolves every LCSC part number up front and writes nothing.
+
+### `easyeda_prepare_schematic_edit`
+
+**Scope:** Schematic or PCB RPC (`readOnlyHint: true`, default timeout: `60000` ms)
+
+Validates a list of operations against the active document and returns an `editId` plus the exact confirmation `CONFIRM editSchematic <editId>`. Every operation must match the active document type (schematic operations on a schematic page, PCB operations on a PCB).
+
+**Parameters:**
+- **`projectUuid`** (`string`, **required**): Must equal the active project UUID from `easyeda_get_context`; any other project is refused.
+- **`operations`** (`array`, 1–300): The operations, run in order. Give this or `operationsFile`.
+- **`operationsFile`** (`string`): Absolute path to a `.json` file holding the operations array, for lists too large to send inline.
+- **`timeoutMs`** (`number`, _optional_, default: `60000`): RPC timeout in ms.
+
+**Schematic operations** (coordinates in editor units, 10 mil): `placeComponent` (by `lcsc` or library `device`, with a `ref` later operations can use), `wire`, `netLabel`, `netFlag`, `netPort`, `pinLabel` (a stub wire from a pin with a net port or label at its end; refuses stubs that would touch another pin), `modifyComponent`, `replaceComponent` (same position and designator, new LCSC part), `removePinStub`, `deleteCreated`, `createPage`.
+
+**PCB operations** (coordinates in mm): `setCopperLayers`, `boardOutline`, `removeBoardOutline`, `moveComponent`, `mountingHole`, `removeMountingHoles`, `pour`, `removePours`, `movePours`, `region`, `removeRegions`, `track`, `via`, `removeTracks`, `removeVias`, `removeArcs`, `removeNetCopper`, `maskFill`, `removeMaskFills`, `silkText`, `removeSilkText`, `saveDocument`, and the background jobs `rebuildPours`, `autoRoute` and `runDrc`.
+
+Apply with `easyeda_confirmed_action` (`action: "editSchematic"`). Operations run in order and stop at the first failure; there is no rollback. Created primitive IDs are returned so a later `deleteCreated` operation can remove them. `deleteCreated` only accepts primitives this extension session created.
+
+```json
+{
+  "projectUuid": "0f6c1e2a9b8d4c3e",
+  "operations": [
+    { "type": "placeComponent", "ref": "R1", "lcsc": "C25804", "x": 400, "y": 300 },
+    { "type": "pinLabel", "component": "R1", "pin": "1", "net": "VCC" },
+    { "type": "pinLabel", "component": "R1", "pin": "2", "net": "LED_A" }
+  ]
+}
+```
+
+---
+
+### `easyeda_get_schematic_edit_result`
+
+**Scope:** Schematic or PCB RPC (`readOnlyHint: true`, default timeout: `10000` ms)
+
+Returns the status (`prepared` | `running` | `applied` | `partial` | `failed` | `expired`), failures and created primitive IDs of a batch edit. An edit that started a background job (`autoRoute`, `rebuildPours`, `runDrc`) stays `running` until the job settles; poll this tool for its result. Never re-apply an edit whose outcome is uncertain.
+
+**Parameters:**
+- **`editId`** (`string`, **required**, UUID): The `editId` from `easyeda_prepare_schematic_edit`.
+- **`full`** (`boolean`, _optional_, default: `false`): Return every operation, per-operation detail and created IDs instead of the compact summary.
+- **`timeoutMs`** (`number`, _optional_, default: `10000`): RPC timeout in ms.
+
+---
+
 ## Confirmation-Gated Actions
 
 ### `easyeda_confirmed_action`
@@ -1352,15 +1402,16 @@ Generates a syntactically valid SPICE circuit netlist (`.cir` / `.sp`) from the 
 Executes a mutating EasyEDA Pro action only after human confirmation is verified.
 
 **Parameters:**
-- **`action`** (`"save" | "importChanges" | "autoroute" | "autolayout" | "nativeAutoRoute" | "nativeAutoLayout" | "unroute" | "importAutoRouteFile" | "importAutoLayoutFile" | "editDrcRules" | "mutation"`, **required**): Target mutation to execute.
+- **`action`** (`"save" | "importChanges" | "autoroute" | "autolayout" | "nativeAutoRoute" | "nativeAutoLayout" | "unroute" | "importAutoRouteFile" | "importAutoLayoutFile" | "editDrcRules" | "editSchematic" | "mutation"`, **required**): Target mutation to execute.
   - Native operations: `autoroute` (when without file) or `nativeAutoRoute`, `autolayout` (when without file) or `nativeAutoLayout`, and `unroute` (destructive track/via clearing).
   - External file imports: `importAutoRouteFile` or `autoroute` with `params.file`, `importAutoLayoutFile` or `autolayout` with `params.file`.
   - Mutation lifecycle: `mutation` (applies staged mutations with `params: { mutationId }`).
 - **`confirmation`** (`string`, **required**):
   - For **`editDrcRules`**: exact string `CONFIRM editDrcRules <editId>` matching the prepared UUID.
+  - For **`editSchematic`**: exact string `CONFIRM editSchematic <editId>` from `easyeda_prepare_schematic_edit`.
   - For **`mutation`**: exact token `CONFIRM <domain>:<action> <mutationId>`.
   - For **`save`**, **`importChanges`**, **`autoroute`**, **`autolayout`**, **`unroute`**: explicit phrase containing `I confirm`, `confirmed`, `confirma`, or `confirmo`.
-- **`params`** (`object`, _optional_): Required for `editDrcRules` (`{ "editId": "<UUID>" }`) and `mutation` (`{ "mutationId": "<UUID>" }`).
+- **`params`** (`object`, _optional_): Required for `editDrcRules` and `editSchematic` (`{ "editId": "<UUID>" }`) and `mutation` (`{ "mutationId": "<UUID>" }`).
 - **`timeoutMs`** (`number`, _optional_, default: `60000`): RPC timeout in ms.
 
 For staged mutations (`action: "mutation"`), the extension also tracks a 45-second execution deadline,

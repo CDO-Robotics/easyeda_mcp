@@ -1,4 +1,5 @@
 import type { DrcRules } from "../drcRules.js";
+import type { SchematicEdits } from "../schematicEdits.js";
 import { apiError, ensureApi, optionalCall, pickString } from "../helpers.js";
 import { extractDocumentIdentity } from "../identity.js";
 import { extensionMutations } from "../mutation/mutationManager.js";
@@ -23,12 +24,17 @@ import type { EasyEdaApi, RpcHandler } from "../types.js";
 export function createActionHandlers(
   api: () => EasyEdaApi,
   drcRules: DrcRules,
-  mutations = extensionMutations
+  mutations = extensionMutations,
+  schematicEdits?: SchematicEdits
 ): Record<string, RpcHandler> {
   async function confirmedAction(params: Record<string, any>): Promise<Record<string, unknown>> {
     const eda = api();
     const action = String(params.action ?? "");
     if (action === "editDrcRules") return drcRules.apply(params.params, params.confirmation);
+    if (action === "editSchematic") {
+      if (!schematicEdits) throw apiError("api_unavailable", "Batch schematic edits are not available in this extension build.");
+      return schematicEdits.apply(params.params, params.confirmation);
+    }
 
     if (action === "mutation" && params.params?.mutationId) {
       const documentInfo = await optionalCall(() => eda.dmt_SelectControl?.getCurrentDocumentInfo?.());

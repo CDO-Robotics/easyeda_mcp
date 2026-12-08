@@ -5,6 +5,7 @@ import { createBridgeConnection, type BridgeConnection } from "./connection.js";
 import { detectCapabilities, formatDiagnostics, formatStatusSummary } from "./diagnostics.js";
 import { createDispatcher } from "./dispatcher.js";
 import { DrcRules } from "./drcRules.js";
+import { SchematicEdits } from "./schematicEdits.js";
 import { createActionHandlers } from "./handlers/actionHandlers.js";
 import { createContextHandlers } from "./handlers/contextHandlers.js";
 import { createDocumentHandlers } from "./handlers/documentHandlers.js";
@@ -32,12 +33,13 @@ const getApi = (): EasyEdaApi => (typeof eda !== "undefined" ? eda : (globalThis
 
 const bridgeConfig = getBridgeConfig();
 const drcRules = new DrcRules(getApi);
+const schematicEdits = new SchematicEdits(getApi);
 
 const pcbHandlers = createPcbHandlers(getApi);
 const schematicHandlers = createSchematicHandlers(getApi);
 const exportHandlers = createExportHandlers(getApi);
 const navigationHandlers = createNavigationHandlers(getApi, schematicHandlers.findComponent as any);
-const actionHandlers = createActionHandlers(getApi, drcRules);
+const actionHandlers = createActionHandlers(getApi, drcRules, extensionMutations, schematicEdits);
 const documentHandlers = createDocumentHandlers(getApi);
 
 let bridgeConnection: BridgeConnection;
@@ -48,6 +50,8 @@ const handlers: Record<string, RpcHandler> = {
   getDrcRules: (params) => drcRules.read(params),
   prepareDrcEdit: (params) => drcRules.prepare(params),
   getDrcEditResult: (params) => drcRules.result(params),
+  prepareSchematicEdit: (params) => schematicEdits.prepare(params),
+  getSchematicEditResult: (params) => schematicEdits.result(params),
   prepareBoardOutline: (params) => prepareBoardOutlineMutation(getApi, params),
   prepareCopperKeepout: (params) => preparePcbCopperKeepoutMutation(getApi, params),
   prepareExternalImport: (params) => preparePcbExternalImportMutation(getApi, params),
@@ -80,6 +84,7 @@ bridgeConnection = createBridgeConnection({
   getCapabilities: () => detectCapabilities(getApi, () => drcRules.capabilities()),
   onConnectionChanged: () => {
     drcRules.connectionChanged();
+    schematicEdits.connectionChanged();
     extensionMutations.invalidateAll();
   }
 });
