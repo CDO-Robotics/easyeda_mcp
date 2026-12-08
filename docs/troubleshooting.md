@@ -31,12 +31,14 @@ Before diving into specific errors, run these two checks:
 - Verify another stale MCP server process is not occupying a mismatched port, and that `EASYEDA_MCP_WS_HOST` / `EASYEDA_MCP_WS_PORT` were not changed on only one side.
 - Ensure local firewall or endpoint security software permits loopback (`127.0.0.1`) WebSocket connections.
 
-### `port-in-use` in `easyeda_doctor` (Two MCP Clients at Once)
+### Several MCP Clients at Once, and `port-in-use` in `easyeda_doctor`
 
-Only one MCP server process can own the bridge port. If a second client launches the server while another is still running it (for example Claude Desktop alongside Claude Code, or two Claude Code sessions), the second server stays up but reports `connectionState: "port-in-use"`, and tool calls fail with a message saying the port is already in use.
+Only one MCP server process can own the bridge port, but several can run at once: Claude Desktop starts each server twice, and Claude Desktop and Claude Code may run side by side. The first instance owns the port and talks to the extension; every other instance detects it and relays its tool calls through it, so all of them work. If the owner exits, one of the others takes over the port within a second.
 
-- Close the other session, or quit it so its server exits. The waiting server retries every 5 seconds and takes over the port automatically.
-- Older versions exited instead, and clients only showed `Connection closed` / `Failed to connect`. If you see that, look for a leftover `node .../dist/index.js` process holding port `8765`.
+`connectionState: "port-in-use"` means the port is held by something that cannot share it: an older version of this server (which would drop the extension if relayed through, so it is never connected to) or an unrelated program.
+
+- Close the other session or update its server, or stop the program using port `8765`. The waiting server retries every 5 seconds and takes over the port automatically.
+- Versions before this behavior exited instead, and clients only showed `Connection closed` / `Failed to connect`. If you see that, look for a leftover `node .../dist/index.js` process holding port `8765`.
 
 ### Old Extension Version Reported After Upgrade
 

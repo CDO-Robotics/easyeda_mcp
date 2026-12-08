@@ -1,7 +1,8 @@
+import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import WebSocket from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 import { EasyEdaBridge } from "./EasyEdaBridge.js";
-import { BridgeProtocolCompatibilityError, BridgeRpcError, BridgeUnavailableError } from "./errors.js";
+import { BridgeProtocolCompatibilityError, BridgeRpcError, BridgeTimeoutError, BridgeUnavailableError } from "./errors.js";
 
 const bridges: EasyEdaBridge[] = [];
 
@@ -17,24 +18,124 @@ describe("EasyEdaBridge", () => {
     await expect(bridge.call("getContext")).rejects.toBeInstanceOf(BridgeUnavailableError);
   });
 
-  it("stays up and retries when the port is already in use, then takes over once it frees", async () => {
-    const first = await startBridge();
-    const port = Number(new URL(first.endpoint).port);
-    const quiet = { error: () => undefined, warn: () => undefined, info: () => undefined };
-    const second = new EasyEdaBridge({ host: "127.0.0.1", port, retryMs: 50, logger: quiet });
-    bridges.push(second);
+  describe("when another instance already owns the port", () => {
+    it("relays calls through the owner to the extension and mirrors its status", async () => {
+      const owner = await startBridge();
+      const extension = await connectEchoExtension(owner.endpoint);
+      const relay = await startBridgeOn(portOf(owner));
 
-    await expect(second.start()).resolves.toBeUndefined();
-    expect(second.getStatus().connectionState).toBe("port-in-use");
-    await expect(second.call("getContext")).rejects.toThrow(/already in use/);
+      expect(relay.mode).toBe("relay");
+      await waitFor(() => relay.getStatus().connectionState === "connected");
+      expect(relay.getStatus().documentName).toBe("main pcb");
 
-    await first.stop();
-    bridges.splice(bridges.indexOf(first), 1);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+      await expect(relay.call("findComponent", { query: "U1" })).resolves.toEqual({
+        method: "findComponent",
+        params: { query: "U1" }
+      });
+      // The owner still serves its own calls through the same extension.
+      await expect(owner.call("getContext")).resolves.toEqual({ method: "getContext" });
+      extension.close();
+    });
 
-    expect(second.getStatus().connectionState).toBe("disconnected");
-    const client = await connectClient(second.endpoint);
-    client.close();
+    it("never displaces the real extension when a relay connects", async () => {
+      const owner = await startBridge();
+      const extension = await connectEchoExtension(owner.endpoint);
+      await startBridgeOn(portOf(owner));
+
+      await wait(50);
+      expect(extension.readyState).toBe(WebSocket.OPEN);
+      expect(owner.getStatus().connectionState).toBe("connected");
+      extension.close();
+    });
+
+    it("preserves error types across the relay", async () => {
+      const owner = await startBridge();
+      const relay = await startBridgeOn(portOf(owner));
+
+      // No extension connected on the owner: unavailable, not a generic RPC error.
+      await expect(relay.call("getContext")).rejects.toBeInstanceOf(BridgeUnavailableError);
+
+      const extension = await connectClient(owner.endpoint);
+      extension.send(JSON.stringify(helloMessage()));
+      extension.on("message", (data) => {
+        const message = JSON.parse(data.toString());
+        if (message.method === "slow") {
+          return;
+        }
+        extension.send(
+          JSON.stringify({
+            kind: "error",
+            requestId: message.requestId,
+            error: { message: "No PCB open", code: "wrong_document", details: { expected: "pcb" } }
+          })
+        );
+      });
+      await waitFor(() => relay.getStatus().connectionState === "connected");
+
+      const rpcError = await relay.call("getBoard").catch((error: unknown) => error);
+      expect(rpcError).toBeInstanceOf(BridgeRpcError);
+      expect(rpcError).toMatchObject({ code: "wrong_document", details: { expected: "pcb" } });
+
+      await expect(relay.call("slow", undefined, 50)).rejects.toBeInstanceOf(BridgeTimeoutError);
+      extension.close();
+    });
+
+    it("takes over the port when the owner exits", async () => {
+      const owner = await startBridge();
+      const port = portOf(owner);
+      const relay = await startBridgeOn(port);
+      expect(relay.mode).toBe("relay");
+
+      await owner.stop();
+      bridges.splice(bridges.indexOf(owner), 1);
+      await waitFor(() => relay.mode === "owner");
+
+      const extension = await connectEchoExtension(`ws://127.0.0.1:${port}`);
+      await expect(relay.call("getContext")).resolves.toEqual({ method: "getContext" });
+      extension.close();
+    });
+
+    it("waits without connecting when the port holder cannot relay (older server or other program)", async () => {
+      // Simulates an older EasyEDA MCP server: a plain WebSocket server that treats
+      // every connection as the extension and has no info endpoint.
+      const legacy = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+      await new Promise<void>((resolve) => legacy.once("listening", () => resolve()));
+      let legacyConnections = 0;
+      legacy.on("connection", () => {
+        legacyConnections += 1;
+      });
+      const port = (legacy.address() as { port: number }).port;
+
+      try {
+        const waiting = await startBridgeOn(port, 50);
+        expect(waiting.mode).toBe("waiting");
+        expect(waiting.getStatus().connectionState).toBe("port-in-use");
+        await expect(waiting.call("getContext")).rejects.toThrow(/already in use/);
+
+        await wait(200);
+        expect(legacyConnections).toBe(0);
+
+        await new Promise<void>((resolve) => legacy.close(() => resolve()));
+        await waitFor(() => waiting.mode === "owner");
+        expect(waiting.getStatus().connectionState).toBe("disconnected");
+      } finally {
+        legacy.close();
+      }
+    });
+
+    it("identifies itself on the info endpoint", async () => {
+      const owner = await startBridge();
+      const body = await new Promise<string>((resolve, reject) => {
+        http
+          .get(`http://127.0.0.1:${portOf(owner)}/easyeda-mcp/info`, (response) => {
+            let data = "";
+            response.on("data", (chunk) => (data += chunk));
+            response.on("end", () => resolve(data));
+          })
+          .on("error", reject);
+      });
+      expect(JSON.parse(body)).toMatchObject({ server: "easyeda-pro-mcp", relay: 1 });
+    });
   });
 
   it("round-trips RPC calls through a WebSocket extension client", async () => {
@@ -218,6 +319,52 @@ async function connectClient(endpoint: string): Promise<WebSocket> {
     client.once("error", reject);
   });
   return client;
+}
+
+const quietLogger = { error: () => undefined, warn: () => undefined, info: () => undefined };
+
+async function startBridgeOn(port: number, retryMs = 5_000): Promise<EasyEdaBridge> {
+  const bridge = new EasyEdaBridge({ host: "127.0.0.1", port, retryMs, logger: quietLogger });
+  bridges.push(bridge);
+  await bridge.start();
+  return bridge;
+}
+
+function portOf(bridge: EasyEdaBridge): number {
+  return Number(new URL(bridge.endpoint).port);
+}
+
+function helloMessage() {
+  return {
+    kind: "hello",
+    client: "easyeda-pro-extension",
+    version: "0.5.1",
+    protocolVersion: "0.1.0",
+    capabilities: { websocket: true, pcbDocument: true },
+    status: { documentName: "main pcb" }
+  };
+}
+
+/** A fake extension that says hello and echoes every call back as its result. */
+async function connectEchoExtension(endpoint: string): Promise<WebSocket> {
+  const client = await connectClient(endpoint);
+  client.on("message", (data) => {
+    const message = JSON.parse(data.toString());
+    const result = message.params === undefined ? { method: message.method } : { method: message.method, params: message.params };
+    client.send(JSON.stringify({ kind: "result", requestId: message.requestId, result }));
+  });
+  client.send(JSON.stringify(helloMessage()));
+  return client;
+}
+
+async function waitFor(condition: () => boolean, timeoutMs = 3_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting for condition.");
+    }
+    await wait(10);
+  }
 }
 
 async function wait(ms: number): Promise<void> {

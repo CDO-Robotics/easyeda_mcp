@@ -66,8 +66,8 @@ export function registerReadTool(server: McpServer, bridge: EditorClient, config
 export function doctorNextSteps(status: EditorStatus): string[] {
   if (status.connectionState === "port-in-use") {
     return [
-      "Another MCP client (often a second Claude Desktop or Claude Code session) is already running this server and owns the bridge port.",
-      "Close the other session, or quit it so its server exits; this server retries automatically and takes over the port."
+      "The bridge port is held by a program that cannot share it: usually an older EasyEDA MCP server version started by another MCP client session, or an unrelated program.",
+      "Close the other session (or update its EasyEDA MCP server), or stop the program using the port; this server retries automatically and takes over the port."
     ];
   }
 
