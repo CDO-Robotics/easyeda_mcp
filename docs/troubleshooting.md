@@ -31,6 +31,13 @@ Before diving into specific errors, run these two checks:
 - Verify another stale MCP server process is not occupying a mismatched port, and that `EASYEDA_MCP_WS_HOST` / `EASYEDA_MCP_WS_PORT` were not changed on only one side.
 - Ensure local firewall or endpoint security software permits loopback (`127.0.0.1`) WebSocket connections.
 
+### `port-in-use` in `easyeda_doctor` (Two MCP Clients at Once)
+
+Only one MCP server process can own the bridge port. If a second client launches the server while another is still running it (for example Claude Desktop alongside Claude Code, or two Claude Code sessions), the second server stays up but reports `connectionState: "port-in-use"`, and tool calls fail with a message saying the port is already in use.
+
+- Close the other session, or quit it so its server exits. The waiting server retries every 5 seconds and takes over the port automatically.
+- Older versions exited instead, and clients only showed `Connection closed` / `Failed to connect`. If you see that, look for a leftover `node .../dist/index.js` process holding port `8765`.
+
 ### Old Extension Version Reported After Upgrade
 
 Rebuilding the repository does not automatically update an extension already imported into EasyEDA Pro:
