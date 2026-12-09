@@ -989,7 +989,8 @@ export class SchematicEdits {
           0,
           ["ELLIPSE", pad, pad],
           op.net ?? "",
-          ["ROUND", hole, hole],
+          // Round hole takes one diameter; ["ROUND", d, d] made EasyEDA place a wrong hole (fixed in the 0.4.7 bridge, CDO 2026-12-08)
+          ["ROUND", hole],
           0,
           0,
           0,

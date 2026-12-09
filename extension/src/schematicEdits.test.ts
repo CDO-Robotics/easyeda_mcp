@@ -360,7 +360,7 @@ describe("SchematicEdits PCB operations", () => {
       0,
       ["ELLIPSE", 236.22, 236.22],
       "GND",
-      ["ROUND", 125.984, 125.984],
+      ["ROUND", 125.984],
       0,
       0,
       0,
