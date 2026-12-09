@@ -119,6 +119,31 @@ describe("pcbTrackViaMutations", () => {
       expect(layer2Result.tracks[0].primitiveId).toBe("trk-2");
     });
 
+    it("pages tracks past the 500-per-call cap and reads all of them internally", async () => {
+      const many = Array.from({ length: 1300 }, (_, i) => ({
+        ...mockTrack1,
+        getState_PrimitiveId: () => `trk-${i}`
+      }));
+      const api = createMockApi(many);
+
+      const first = await fetchPcbTracks(api, { limit: 500 });
+      expect(first.count).toBe(1300);
+      expect(first.tracks).toHaveLength(500);
+      expect(first.pageInfo).toEqual({ offset: 0, returned: 500, hasMore: true, nextOffset: 500 });
+
+      const last = await fetchPcbTracks(api, { limit: 500, offset: 1000 });
+      expect(last.tracks).toHaveLength(300);
+      expect(last.tracks[0].primitiveId).toBe("trk-1000");
+      expect(last.pageInfo).toEqual({ offset: 1000, returned: 300, hasMore: false, nextOffset: null });
+
+      const capped = await fetchPcbTracks(api, { limit: 5000 });
+      expect(capped.tracks).toHaveLength(500);
+
+      const all = await fetchPcbTracks(api, { limit: "all" });
+      expect(all.tracks).toHaveLength(1300);
+      expect(all.pageInfo.hasMore).toBe(false);
+    });
+
     it("filters vias by net", async () => {
       const api = createMockApi();
       const result = await fetchPcbVias(api, { net: "GND" });

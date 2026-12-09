@@ -364,7 +364,7 @@ export async function generatePcbAirwiresReport(
 
     // For each net with >= 2 pads, compute unrouted airwires
     // Check tracks to see if pads are already connected
-    const { tracks } = await fetchPcbTracks(eda, { limit: 500 });
+    const { tracks } = await fetchPcbTracks(eda, { limit: "all" });
     const tracksByNet = new Map<string, number>();
     for (const trk of tracks) {
       if (trk.net) {
@@ -687,8 +687,8 @@ export async function generatePcbNetReport(
   }
 
   // 2. Fetch tracks, vias, and copper zones
-  const { tracks } = await fetchPcbTracks(eda, { limit: 500 });
-  const { vias } = await fetchPcbVias(eda, { limit: 500 });
+  const { tracks } = await fetchPcbTracks(eda, { limit: "all" });
+  const { vias } = await fetchPcbVias(eda, { limit: "all" });
   const { zones } = await fetchPcbCopperZones(eda, { limit: 100 });
 
   // Map tracks by net

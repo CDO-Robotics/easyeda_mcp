@@ -390,7 +390,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_tracks",
     title: "Get PCB tracks",
     description:
-      "Lists and inspects copper tracks and traces on the active PCB layout with net, layer, geometry coordinates, width, and calculated length.",
+      "Lists and inspects copper tracks and traces on the active PCB layout with net, layer, geometry coordinates, width, and calculated length. Results are paged (up to 500 per call): if hasMore is true, keep calling with offset = nextOffset before relying on the list as complete, e.g. for clearance checks.",
     method: "getPcbTracks",
     inputSchema: {
       net: z.string().min(1).optional().describe("Optional filter by net name (e.g. 'GND', 'VCC')."),
@@ -399,7 +399,21 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
         .optional()
         .describe("Optional filter by layer name or layer ID (e.g. 1, 'TopLayer', 2, 'BottomLayer')."),
       primitiveId: z.string().min(1).optional().describe("Optional filter by track primitive ID."),
-      limit: z.number().int().positive().max(500).default(100).describe("Maximum number of tracks to return."),
+      limit: z
+        .number()
+        .int()
+        .positive()
+        .max(500)
+        .default(100)
+        .describe("Maximum number of tracks to return in this page (max 500)."),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .default(0)
+        .describe(
+          "Index of the first matching track to return. When the result has hasMore: true, call again with offset = nextOffset to read the rest; count is the total number of matches."
+        ),
       includeRaw: z.boolean().default(false).describe("Include raw underlying primitive data."),
       target: DocumentTargetSchema.optional(),
       timeoutMs: DefaultTimeoutSchema.default(30_000)
@@ -411,12 +425,20 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_vias",
     title: "Get PCB vias",
     description:
-      "Lists and inspects vias on the active PCB layout with net, center coordinates (x, y in mm), outer diameter, hole/drill diameter, and layers.",
+      "Lists and inspects vias on the active PCB layout with net, center coordinates (x, y in mm), outer diameter, hole/drill diameter, and layers. Results are paged (up to 500 per call): if hasMore is true, keep calling with offset = nextOffset to read the rest.",
     method: "getPcbVias",
     inputSchema: {
       net: z.string().min(1).optional().describe("Optional filter by net name (e.g. 'GND', 'VCC')."),
       primitiveId: z.string().min(1).optional().describe("Optional filter by via primitive ID."),
-      limit: z.number().int().positive().max(500).default(100).describe("Maximum number of vias to return."),
+      limit: z.number().int().positive().max(500).default(100).describe("Maximum number of vias to return in this page (max 500)."),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .default(0)
+        .describe(
+          "Index of the first matching via to return. When the result has hasMore: true, call again with offset = nextOffset to read the rest; count is the total number of matches."
+        ),
       includeRaw: z.boolean().default(false).describe("Include raw underlying primitive data."),
       target: DocumentTargetSchema.optional(),
       timeoutMs: DefaultTimeoutSchema.default(30_000)

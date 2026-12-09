@@ -183,10 +183,37 @@ export function normalizePcbVia(raw: unknown, includeRaw = false): NormalizedPcb
   };
 }
 
+/** Max records one tool call may return; internal callers pass `limit: "all"` to read everything. */
+export const PCB_PRIMITIVE_PAGE_MAX = 500;
+
+export interface PageInfo {
+  offset: number;
+  returned: number;
+  hasMore: boolean;
+  nextOffset: number | null;
+}
+
+function paginate<T>(items: T[], limit: number | "all" | undefined, offset: number | undefined): { page: T[]; pageInfo: PageInfo } {
+  const start = typeof offset === "number" && offset > 0 ? Math.floor(offset) : 0;
+  const size =
+    limit === "all" ? items.length : typeof limit === "number" && limit > 0 ? Math.min(limit, PCB_PRIMITIVE_PAGE_MAX) : 100;
+  const page = items.slice(start, start + size);
+  const end = start + page.length;
+  const hasMore = end < items.length;
+  return { page, pageInfo: { offset: start, returned: page.length, hasMore, nextOffset: hasMore ? end : null } };
+}
+
 export async function fetchPcbTracks(
   eda: EasyEdaApi,
-  filters: { net?: string; layer?: string | number; primitiveId?: string; limit?: number; includeRaw?: boolean } = {}
-): Promise<{ total: number; count: number; tracks: NormalizedPcbTrack[] }> {
+  filters: {
+    net?: string;
+    layer?: string | number;
+    primitiveId?: string;
+    limit?: number | "all";
+    offset?: number;
+    includeRaw?: boolean;
+  } = {}
+): Promise<{ total: number; count: number; tracks: NormalizedPcbTrack[]; pageInfo: PageInfo }> {
   let rawList: unknown[] = [];
   if (eda.pcb_PrimitiveTrack?.getAll) {
     rawList = toArray(await eda.pcb_PrimitiveTrack.getAll());
@@ -213,17 +240,16 @@ export async function fetchPcbTracks(
     tracks = tracks.filter((t) => String(t.layer).toLowerCase() === layerStr);
   }
 
-  const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 100;
   const count = tracks.length;
-  const limitedTracks = tracks.slice(0, limit);
+  const { page, pageInfo } = paginate(tracks, filters.limit, filters.offset);
 
-  return { total, count, tracks: limitedTracks };
+  return { total, count, tracks: page, pageInfo };
 }
 
 export async function fetchPcbVias(
   eda: EasyEdaApi,
-  filters: { net?: string; primitiveId?: string; limit?: number; includeRaw?: boolean } = {}
-): Promise<{ total: number; count: number; vias: NormalizedPcbVia[] }> {
+  filters: { net?: string; primitiveId?: string; limit?: number | "all"; offset?: number; includeRaw?: boolean } = {}
+): Promise<{ total: number; count: number; vias: NormalizedPcbVia[]; pageInfo: PageInfo }> {
   let rawList: unknown[] = [];
   if (eda.pcb_PrimitiveVia?.getAll) {
     rawList = toArray(await eda.pcb_PrimitiveVia.getAll());
@@ -244,11 +270,10 @@ export async function fetchPcbVias(
     vias = vias.filter((v) => v.net?.toLowerCase() === net);
   }
 
-  const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 100;
   const count = vias.length;
-  const limitedVias = vias.slice(0, limit);
+  const { page, pageInfo } = paginate(vias, filters.limit, filters.offset);
 
-  return { total, count, vias: limitedVias };
+  return { total, count, vias: page, pageInfo };
 }
 
 export async function preparePcbTrackViaMutation(

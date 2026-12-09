@@ -264,7 +264,7 @@ export async function fetchPcbDifferentialPairs(
   const pairs: NormalizedDifferentialPair[] = [];
 
   // Query actual net lengths from tracks
-  const { tracks } = await fetchPcbTracks(eda, { limit: 500 });
+  const { tracks } = await fetchPcbTracks(eda, { limit: "all" });
   const trackLengthsByNet = new Map<string, number>();
   for (const trk of tracks) {
     if (!trk.net) continue;
@@ -412,7 +412,7 @@ export async function fetchPcbLengthGroups(
   const groups: NormalizedLengthGroup[] = [];
 
   // Track lengths
-  const { tracks } = await fetchPcbTracks(eda, { limit: 500 });
+  const { tracks } = await fetchPcbTracks(eda, { limit: "all" });
   const trackLengthsByNet = new Map<string, number>();
   for (const trk of tracks) {
     if (!trk.net) continue;

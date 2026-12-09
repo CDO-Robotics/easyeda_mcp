@@ -737,7 +737,8 @@ Lists and inspects copper tracks and traces on the active PCB layout with net, l
 - **`net`** (`string`, _optional_): Filter tracks by connected electrical net name (e.g. `"GND"`, `"VCC"`).
 - **`layer`** (`string | number`, _optional_): Filter tracks by placement layer name or ID (e.g. `1`, `"TopLayer"`, `2`, `"BottomLayer"`).
 - **`primitiveId`** (`string`, _optional_): Query a single track by its primitive ID.
-- **`limit`** (`number`, _optional_, default: `100`, max: `500`): Maximum number of tracks to return.
+- **`limit`** (`number`, _optional_, default: `100`, max: `500`): Maximum number of tracks to return in this page.
+- **`offset`** (`number`, _optional_, default: `0`): Index of the first matching track to return. The result carries `count` (all matches), `returned`, `hasMore` and `nextOffset`; while `hasMore` is `true`, call again with `offset` set to `nextOffset`.
 - **`includeRaw`** (`boolean`, _optional_, default: `false`): Include raw underlying primitive data.
 - **`target`** (`object`, _optional_): Asserts execution against the expected active PCB document.
 - **`timeoutMs`** (`number`, _optional_, default: `30000`): RPC timeout in ms.
@@ -753,7 +754,8 @@ Lists and inspects vias on the active PCB layout with net, center coordinates (`
 **Parameters:**
 - **`net`** (`string`, _optional_): Filter vias by connected electrical net name (e.g. `"GND"`, `"VCC"`).
 - **`primitiveId`** (`string`, _optional_): Query a single via by its primitive ID.
-- **`limit`** (`number`, _optional_, default: `100`, max: `500`): Maximum number of vias to return.
+- **`limit`** (`number`, _optional_, default: `100`, max: `500`): Maximum number of vias to return in this page.
+- **`offset`** (`number`, _optional_, default: `0`): Index of the first matching via to return. The result carries `count` (all matches), `returned`, `hasMore` and `nextOffset`; while `hasMore` is `true`, call again with `offset` set to `nextOffset`.
 - **`includeRaw`** (`boolean`, _optional_, default: `false`): Include raw underlying primitive data.
 - **`target`** (`object`, _optional_): Asserts execution against the expected active PCB document.
 - **`timeoutMs`** (`number`, _optional_, default: `30000`): RPC timeout in ms.
