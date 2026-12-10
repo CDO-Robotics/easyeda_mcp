@@ -10,23 +10,24 @@ const defaultDistRoot = path.join(defaultRepoRoot, "build", "dist");
 export function buildMcpbManifest(pkg) {
   return {
     manifest_version: "0.3",
-    name: "easyeda-pro-mcp",
-    display_name: "EasyEDA Pro MCP",
+    name: "easyeda-pro-mcp-cdo",
+    display_name: "EasyEDA Pro MCP (CDO Robotics build)",
     version: pkg.version,
     description:
-      pkg.description ||
-      "Connect Claude to your live EasyEDA Pro schematic and PCB session over a local WebSocket bridge.",
+      "CDO Robotics build of the EasyEDA Pro MCP server: connects Claude to your live EasyEDA Pro schematic and PCB session over a local WebSocket bridge.",
+    long_description:
+      "Unofficial build from the CDO-Robotics fork of VLab Software's open-source easyeda_mcp (MIT), with batch schematic/PCB edits and a fix for clients that start the server twice. Pair it with the matching EasyEDA MCP Bridge extension (.eext) from the same release. Do not install it alongside VLab's official bundle: both use bridge port 8765.",
     author: {
-      name: "VLab Software",
-      url: "https://github.com/VLab-Software/easyeda_mcp"
+      name: "CDO Robotics (fork of VLab Software's easyeda_mcp)",
+      url: "https://github.com/CDO-Robotics/easyeda_mcp"
     },
     repository: {
       type: "git",
-      url: "https://github.com/VLab-Software/easyeda_mcp.git"
+      url: "https://github.com/CDO-Robotics/easyeda_mcp.git"
     },
-    homepage: "https://vlabsoft.org/easyeda_mcp/",
-    documentation: "https://vlabsoft.org/easyeda_mcp/quick-start",
-    support: "https://github.com/VLab-Software/easyeda_mcp/issues",
+    homepage: "https://github.com/CDO-Robotics/easyeda_mcp",
+    documentation: "https://github.com/CDO-Robotics/easyeda_mcp/releases",
+    support: "https://github.com/CDO-Robotics/easyeda_mcp/issues",
     license: pkg.license || "MIT",
     keywords: Array.isArray(pkg.keywords) ? pkg.keywords : ["easyeda", "mcp", "pcb", "schematic"],
     server: {
@@ -100,7 +101,7 @@ export async function packageMcpb(options = {}) {
   zip.file("manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
   zip.file("server/index.cjs", Buffer.from(bundledServer));
 
-  for (const extraFile of ["README.md", "LICENSE"]) {
+  for (const extraFile of ["README.md", "LICENSE", "INSTALL.md"]) {
     const fullPath = path.join(repoRoot, extraFile);
     if (fs.existsSync(fullPath)) {
       zip.file(extraFile, fs.readFileSync(fullPath));
@@ -108,8 +109,8 @@ export async function packageMcpb(options = {}) {
   }
 
   fs.mkdirSync(distRoot, { recursive: true });
-  const outFile = path.join(distRoot, `easyeda-pro-mcp_v${manifest.version}.mcpb`);
-  const compatFile = path.join(distRoot, "easyeda-pro-mcp.mcpb");
+  const outFile = path.join(distRoot, `easyeda-pro-mcp-cdo_v${manifest.version}.mcpb`);
+  const compatFile = path.join(distRoot, "easyeda-pro-mcp-cdo.mcpb");
   const buffer = await zip.generateAsync({
     type: "nodebuffer",
     compression: "DEFLATE",
