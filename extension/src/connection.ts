@@ -28,6 +28,7 @@ export type ConnectionState = {
   lastHandshakeAt?: string;
   lastAttemptAt?: string;
   connectedOnce: boolean;
+  backgroundRetrying?: boolean;
   compatibility: ProtocolCompatibility;
   reconnectTimer?: ReturnType<typeof setTimeout>;
   openTimeoutTimer?: ReturnType<typeof setTimeout>;
@@ -153,24 +154,44 @@ export function createBridgeConnection(options: BridgeConnectionOptions): Bridge
     connectionState.compatibility = evaluateProtocolCompatibility(PROTOCOL_VERSION);
     connectionState.phase = isPermissionLikeError(error) ? "blocked" : "idle";
 
+    const blocked = connectionState.phase === "blocked";
     const hasRetryLeft =
       failureOptions.shouldRetry && connectionState.attemptIndex < bridgeConfig.reconnectDelayMs.length - 1;
+    const backgroundIntervalMs = bridgeConfig.backgroundRetryIntervalMs ?? 0;
+    // After the quick retries, keep trying quietly so a server started later is picked up.
+    // A permission block will not clear by itself, so it does not retry in the background.
+    const retryInBackground =
+      failureOptions.shouldRetry && !hasRetryLeft && !blocked && backgroundIntervalMs > 0;
+    const alreadyInBackground = connectionState.backgroundRetrying === true;
+
     if (hasRetryLeft) {
       const nextAttempt = connectionState.attemptIndex + 1;
       const delayMs = bridgeConfig.reconnectDelayMs[nextAttempt];
       connectionState.attemptIndex = nextAttempt;
-      connectionState.reconnectTimer = setTimeout(() => {
-        connectionState.reconnectTimer = undefined;
-        void ensureConnected({
-          reason: "retry",
-          manual: false
-        });
-      }, delayMs);
+      scheduleRetry(delayMs, "retry");
+    } else if (retryInBackground) {
+      connectionState.backgroundRetrying = true;
+      scheduleRetry(backgroundIntervalMs, "background-retry");
     }
 
-    if (failureOptions.manual || !hasRetryLeft || connectionState.phase === "blocked") {
-      showMessage("EasyEDA MCP Bridge", [error.message, "", ...diagnosticHints(error, bridgeConfig)].join("\n"));
+    const showFailure = failureOptions.manual || blocked || (!hasRetryLeft && !alreadyInBackground);
+    if (showFailure) {
+      const hints = diagnosticHints(error, bridgeConfig);
+      const note = retryInBackground
+        ? [`Still retrying every ${Math.round(backgroundIntervalMs / 1000)} s in the background.`]
+        : [];
+      showMessage("EasyEDA MCP Bridge", [error.message, "", ...hints, ...note].join("\n"));
     }
+  }
+
+  function scheduleRetry(delayMs: number, reason: string): void {
+    if (connectionState.reconnectTimer) {
+      clearTimeout(connectionState.reconnectTimer);
+    }
+    connectionState.reconnectTimer = setTimeout(() => {
+      connectionState.reconnectTimer = undefined;
+      void ensureConnected({ reason, manual: false });
+    }, delayMs);
   }
 
   async function startBridge(startOptions: { reason: string; manual: boolean }): Promise<void> {
@@ -206,6 +227,7 @@ export function createBridgeConnection(options: BridgeConnectionOptions): Bridge
           connectionState.lastError = undefined;
           connectionState.compatibility = evaluateProtocolCompatibility(PROTOCOL_VERSION);
           connectionState.attemptIndex = 0;
+          connectionState.backgroundRetrying = false;
           clearOpenTimeout();
           send({
             kind: "hello",
@@ -264,6 +286,7 @@ export function createBridgeConnection(options: BridgeConnectionOptions): Bridge
       resetConnectionTimers();
       connectionState.phase = "idle";
       connectionState.attemptIndex = 0;
+      connectionState.backgroundRetrying = false;
       void ensureConnected({ reason: "manual-reconnect", manual: true, resetAttempts: true });
     },
     send,

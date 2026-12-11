@@ -4,6 +4,11 @@ export type ExtensionBridgeConfig = {
   openTimeoutMs: number;
   heartbeatIntervalMs: number;
   reconnectDelayMs: number[];
+  /**
+   * Once reconnectDelayMs is used up, keep retrying at this interval so the extension
+   * connects whenever the MCP server starts. 0 turns background retrying off.
+   */
+  backgroundRetryIntervalMs?: number;
 };
 
 type BridgeConfigOverride = Partial<ExtensionBridgeConfig>;
@@ -13,7 +18,8 @@ const defaultBridgeConfig: ExtensionBridgeConfig = {
   port: 8765,
   openTimeoutMs: 2_500,
   heartbeatIntervalMs: 15_000,
-  reconnectDelayMs: [0, 1_000, 2_500, 5_000]
+  reconnectDelayMs: [0, 1_000, 2_500, 5_000],
+  backgroundRetryIntervalMs: 5_000
 };
 
 function resolveOverrides(): BridgeConfigOverride {
